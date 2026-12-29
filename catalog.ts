@@ -337,7 +337,10 @@ export function teamSkillText(team: CatalogTeam, personas: readonly CatalogExper
 	lines.push(
 		"Read each member's persona file and call `pi__subagents__tools__spawn` with `task` set to that persona's body,",
 	);
-	lines.push("a blank line, and the team's task plus the member's duty and instructions above.");
+	lines.push(
+		"a blank line, and the team's task plus the member's duty and instructions above. A member with a fallback calls",
+	);
+	lines.push("`roster_spawn_with_fallback` with model and fallbackModel instead, so the retry is automatic.");
 	lines.push("", `Constraints: ${team.constraints}`, "", `Deliver: ${team.deliveryRequirements}`);
 	return `${lines.join("\n")}\n`;
 }

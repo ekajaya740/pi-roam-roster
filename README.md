@@ -40,8 +40,10 @@ A chain is looked up by the expert's slug first, then by its configured model's 
 entry becomes `fallbackModel` in the catalog, the index skill and the team skills. `provider/*` keeps the model id and
 changes only the provider: `console-ollama-cloud/deepseek` + `opencode/*` → `opencode/deepseek`.
 
-This plugin never calls `spawn`, so the retry is guidance: the spawning agent retries the same spawn once with the
-fallback when Pi rejects the primary model.
+The plugin exposes `roster_spawn_with_fallback`, a direct tool that delegates to the native subagent spawn and
+retries once with the fallback model when Pi refuses the primary one. It resolves a provider display name to its id
+and passes the native answer through, adding `retried`. When an expert has a fallback, the index and team skills call
+this tool instead of spawning bare.
 
 ## Install
 

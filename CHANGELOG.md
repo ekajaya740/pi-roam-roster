@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0]
+
+### Added
+
+- `roster_spawn_with_fallback`, a direct tool that delegates to native spawn and retries once with `fallbackModel`.
+- Provider display names resolve to provider ids; wildcard fallbacks keep the model id.
+- The index and team skills use the retry tool when an expert has a fallback.
+
 ## [0.2.0]
 
 ### Added
