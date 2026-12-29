@@ -91,11 +91,27 @@ test("installing the bundle twice writes nothing the second time", () => {
 test("a model override in roster.json reaches the catalog", () => {
 	writeFileSync(
 		paths().settings,
-		`${JSON.stringify({ models: { "engineering-software-architect": "acme/architect" } })}\n`,
+		`${JSON.stringify({
+			models: { "engineering-software-architect": "acme/architect" },
+			retry: { modelFallback: true, fallbackChains: { "acme/*": ["other/*"] } },
+		})}\n`,
 	);
 	const catalog = refresh();
 	const expert = catalog.experts.find((entry) => entry.slug === "engineering-software-architect");
 	assert.equal(expert?.model, "acme/architect");
+	assert.equal(expert?.fallbackModel, "other/architect");
+	writeFileSync(
+		paths().settings,
+		`${JSON.stringify({
+			models: { "engineering-software-architect": "acme/architect" },
+			retry: { modelFallback: true, fallbackChains: { "acme/*": [1] } },
+		})}\n`,
+	);
+	const broken = buildCatalog();
+	const brokenExpert = broken.experts.find((entry) => entry.slug === "engineering-software-architect");
+	assert.equal(brokenExpert?.model, "acme/architect");
+	assert.equal(brokenExpert?.fallbackModel, undefined);
+	assert.ok(broken.findings.some((finding) => finding.message.includes("fallbackChains")));
 	writeFileSync(paths().settings, "{}\n");
 	assert.equal(
 		buildCatalog().experts.find((entry) => entry.slug === "engineering-software-architect")?.model,

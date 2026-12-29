@@ -19,6 +19,7 @@ type Expert = {
 	readonly source: string;
 	readonly path: string;
 	readonly model?: string;
+	readonly fallbackModel?: string;
 };
 
 type Member = { readonly expertSlug: string; readonly duty: string; readonly instructions: string };
@@ -124,6 +125,7 @@ function RosterApp() {
 								<Text>
 									{expert.division}
 									{expert.model === undefined ? "" : ` · model: ${expert.model}`}
+									{expert.fallbackModel === undefined ? "" : ` · fallback: ${expert.fallbackModel}`}
 								</Text>
 								<Text>{expert.description}</Text>
 								<Text>{expert.path}</Text>

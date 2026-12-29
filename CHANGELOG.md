@@ -1,3 +1,15 @@
+# Changelog
+
+## [0.2.0]
+
+### Added
+
+- `retry.modelFallback` and `retry.fallbackChains` in `roster.json`, matching omp's shape.
+- Exact expert-slug and provider-wildcard chains; `provider/*` destinations keep the model id.
+- Resolved `fallbackModel` in the catalog, the index skill, team skills and the Roster app.
+- Malformed chains are reported and ignored.
+- Persona, team and settings edits rebuild the catalog and skills; the watcher ignores its own generated files.
+
 ## [0.1.0]
 
 ### Added

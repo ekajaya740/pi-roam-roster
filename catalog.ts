@@ -15,7 +15,17 @@ export function vendorDir(): string {
 
 export type Division = { readonly id: string; readonly count: number };
 
-export type CatalogExpert = Persona & { readonly model?: string };
+export type CatalogExpert = Persona & {
+	readonly model?: string;
+	/** The model to retry with if the expert's configured model is unavailable. */
+	readonly fallbackModel?: string;
+};
+
+/** `roster.json`'s retry block, shaped like omp's `retry.modelFallback` and `retry.fallbackChains`. */
+export type RetrySettings = {
+	readonly modelFallback?: boolean;
+	readonly fallbackChains?: Readonly<Record<string, readonly string[]>>;
+};
 
 export type CatalogTeam = Team;
 
@@ -106,37 +116,92 @@ function readTeams(directory: string): { teams: Team[]; findings: Finding[] } {
 	return { teams, findings };
 }
 
-/** The optional model per expert, from `~/.config/pi/roster.json`: `{ "models": { "<slug>": "provider/model" } }`. */
-function modelOverrides(): { models: Record<string, string>; findings: Finding[] } {
+/** Settings from `~/.config/pi/roster.json`: per-expert models and the optional retry block. */
+function modelOverrides(): { models: Record<string, string>; retry: RetrySettings; findings: Finding[] } {
 	const models: Record<string, string> = {};
+	const retry: RetrySettings = {};
 	const findings: Finding[] = [];
 	const settings = paths().settings;
-	if (!existsSync(settings)) return { models, findings };
+	if (!existsSync(settings)) return { models, retry, findings };
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(readFileSync(settings, "utf8"));
 	} catch (reason) {
 		findings.push({ file: settings, level: "error", message: `unreadable settings: ${String(reason)}` });
-		return { models, findings };
+		return { models, retry, findings };
 	}
-	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { models, findings };
-	if (!("models" in parsed)) return { models, findings };
-	const raw = parsed.models;
-	if (raw === undefined) return { models, findings };
-	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-		findings.push({ file: settings, level: "error", message: "models must be an object of slug to model" });
-		return { models, findings };
+	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { models, retry, findings };
+	const raw = Reflect.get(parsed, "models");
+	if (raw !== undefined) {
+		if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+			findings.push({ file: settings, level: "error", message: "models must be an object of slug to model" });
+		} else {
+			for (const [slug, value] of Object.entries(raw)) {
+				if (typeof value === "string" && value.trim() !== "") models[slug] = value.trim();
+				else findings.push({ file: settings, level: "error", message: `model for ${slug} must be a string` });
+			}
+		}
 	}
-	for (const [slug, value] of Object.entries(raw)) {
-		if (typeof value === "string" && value.trim() !== "") models[slug] = value.trim();
-		else findings.push({ file: settings, level: "error", message: `model for ${slug} must be a string` });
+	const rawRetry = Reflect.get(parsed, "retry");
+	if (rawRetry !== undefined) {
+		if (typeof rawRetry !== "object" || rawRetry === null || Array.isArray(rawRetry)) {
+			findings.push({ file: settings, level: "error", message: "retry must be an object" });
+		} else {
+			const modelFallback = Reflect.get(rawRetry, "modelFallback");
+			if (modelFallback !== undefined && typeof modelFallback !== "boolean")
+				findings.push({ file: settings, level: "error", message: "retry.modelFallback must be a boolean" });
+			const fallbackChains: Record<string, string[]> = {};
+			const rawChains = Reflect.get(rawRetry, "fallbackChains");
+			if (rawChains !== undefined) {
+				if (typeof rawChains !== "object" || rawChains === null || Array.isArray(rawChains)) {
+					findings.push({ file: settings, level: "error", message: "retry.fallbackChains must be an object" });
+				} else {
+					for (const [key, chain] of Object.entries(rawChains)) {
+						if (
+							key.trim() === "" ||
+							!Array.isArray(chain) ||
+							chain.some((model) => typeof model !== "string" || !model.includes("/"))
+						) {
+							findings.push({
+								file: settings,
+								level: "error",
+								message: `retry.fallbackChains.${key} must be a list of provider/model or provider/* selectors`,
+							});
+							continue;
+						}
+						fallbackChains[key] = chain as string[];
+					}
+				}
+			}
+			Object.assign(retry, {
+				modelFallback: typeof modelFallback === "boolean" ? modelFallback : undefined,
+				fallbackChains,
+			});
+		}
 	}
-	return { models, findings };
+	return { models, retry, findings };
+}
+
+/** The first usable fallback for an expert: its slug first, then its model's provider wildcard. */
+export function fallbackFor(retry: RetrySettings, slug: string, model: string | undefined): string | undefined {
+	if (retry.modelFallback !== true || model === undefined) return undefined;
+	const chains = retry.fallbackChains;
+	if (chains === undefined) return undefined;
+	const provider = model.split("/", 1)[0];
+	const candidates = chains[slug] ?? (provider === undefined ? undefined : chains[`${provider}/*`]);
+	if (!Array.isArray(candidates)) return undefined;
+	const modelId = model.slice(model.indexOf("/") + 1);
+	for (const candidate of candidates) {
+		const target = candidate.slice(0, candidate.indexOf("/"));
+		const resolved = candidate.endsWith("/*") ? `${target}/${modelId}` : candidate;
+		if (resolved !== model) return resolved;
+	}
+	return undefined;
 }
 
 /** The resolved catalog: every copied persona and team, checked against each other. */
-export function buildCatalog(): Catalog {
-	installBundled();
+export function buildCatalog(install = true): Catalog {
+	if (install) installBundled();
 	const folders = paths();
 	const personas = readPersonas(folders.experts);
 	const teams = readTeams(folders.teams);
@@ -165,7 +230,9 @@ export function buildCatalog(): Catalog {
 		.sort((left, right) => left.division.localeCompare(right.division) || left.slug.localeCompare(right.slug))
 		.map((persona) => {
 			const model = overrides.models[persona.slug];
-			return model === undefined ? persona : { ...persona, model };
+			const fallbackModel = fallbackFor(overrides.retry, persona.slug, model);
+			if (model === undefined) return persona;
+			return { ...persona, model, ...(fallbackModel === undefined ? {} : { fallbackModel }) };
 		});
 
 	const counts = new Map<string, number>();
@@ -209,6 +276,8 @@ export function skillText(catalog: Catalog): string {
 		"",
 		"Model overrides are optional: `~/.config/pi/roster.json` may hold",
 		'`{ "models": { "<slug>": "provider/model" } }` to give one expert another model.',
+		"A `retry` block may set `modelFallback` and `fallbackChains` like omp; an expert with a",
+		"fallback line below can be retried once with that model if Pi rejects the primary one.",
 		"",
 		"## Experts",
 		"",
@@ -217,7 +286,10 @@ export function skillText(catalog: Catalog): string {
 		lines.push(`### ${division.id}`, "");
 		for (const expert of catalog.experts) {
 			if (expert.division !== division.id) continue;
-			const model = expert.model === undefined ? "" : ` (model: ${expert.model})`;
+			const model =
+				expert.model === undefined
+					? ""
+					: ` (model: ${expert.model}${expert.fallbackModel === undefined ? "" : `; fallback: ${expert.fallbackModel}`})`;
 			lines.push(`- \`${expert.slug}\` — **${expert.name}**${model}: ${oneLine(expert.description)}`);
 			lines.push(`  Path: \`${expert.path}\``);
 		}
@@ -256,6 +328,10 @@ export function teamSkillText(team: CatalogTeam, personas: readonly CatalogExper
 		lines.push(`- **${persona.name}** (\`${persona.slug}\`) — ${member.duty}`);
 		lines.push(`  ${member.instructions}`);
 		lines.push(`  Persona: \`${persona.path}\``);
+		if (persona.model !== undefined)
+			lines.push(
+				`  Model: \`${persona.model}\`${persona.fallbackModel === undefined ? "" : `; fallback: \`${persona.fallbackModel}\``}`,
+			);
 	}
 	lines.push("", "## Running the team", "");
 	lines.push(
@@ -294,8 +370,8 @@ export function teamSkillPath(id: string): string {
 }
 
 /** Copies, validates and publishes the catalog and the skills. */
-export function refresh(): Catalog {
-	const catalog = buildCatalog();
+export function refresh(install = true): Catalog {
+	const catalog = buildCatalog(install);
 	writeCatalog(catalog);
 	writeSkills(catalog);
 	return catalog;

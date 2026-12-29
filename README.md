@@ -20,11 +20,28 @@ the experts and the teams with a search filter.
 Open Roster from Pi's app switcher. An agent with the roster skill reads a persona file and passes its body, followed
 by the task, to the native subagent tool `pi__subagents__tools__spawn`. There is no summon tool of this plugin's own.
 
-A model can be overridden per expert in `~/.config/pi/roster.json`:
+A model can be overridden per expert in `~/.config/pi/roster.json`, and a fallback chain can name the model to retry
+with, in the same shape as omp:
 
 ```json
-{ "models": { "engineering-software-architect": "provider/model" } }
+{
+  "models": { "engineering-software-architect": "console-ollama-cloud/deepseek" },
+  "retry": {
+    "modelFallback": true,
+    "fallbackChains": {
+      "console-ollama-cloud/*": ["opencode/*"],
+      "engineering-software-architect": ["provider/model"]
+    }
+  }
+}
 ```
+
+A chain is looked up by the expert's slug first, then by its configured model's provider wildcard. The first usable
+entry becomes `fallbackModel` in the catalog, the index skill and the team skills. `provider/*` keeps the model id and
+changes only the provider: `console-ollama-cloud/deepseek` + `opencode/*` → `opencode/deepseek`.
+
+This plugin never calls `spawn`, so the retry is guidance: the spawning agent retries the same spawn once with the
+fallback when Pi rejects the primary model.
 
 ## Install
 
