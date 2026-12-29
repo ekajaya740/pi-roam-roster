@@ -26,6 +26,15 @@ A model can be overridden per expert in `~/.config/pi/roster.json`:
 { "models": { "engineering-software-architect": "provider/model" } }
 ```
 
+## Install
+
+```sh
+git clone https://github.com/ekajaya740/pi-roam-roster
+pi-roam plugin install ./pi-roam-roster
+```
+
+During development: `pi-roam plugin install ~/Documents/01-Projects/pi-roam-roster`.
+
 ## Develop
 
 ```sh
