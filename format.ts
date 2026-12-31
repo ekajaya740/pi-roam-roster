@@ -24,6 +24,8 @@ export type Persona = {
 	readonly color?: string;
 	readonly emoji?: string;
 	readonly vibe?: string;
+	/** The ekajaya.role role whose model and thinking level this expert runs on, when it names one. */
+	readonly role?: string;
 	readonly source: string;
 	readonly path: string;
 };
@@ -46,6 +48,8 @@ export type Team = {
 	readonly examples: readonly string[];
 	readonly members: readonly TeamMember[];
 	readonly coordinatorTemplateId: string;
+	/** The ekajaya.role role the team's coordinator runs on, when it names one. */
+	readonly role?: string;
 	readonly source: string;
 	readonly path: string;
 	readonly body: string;
@@ -107,10 +111,14 @@ export function toPersona(
 	for (const key of ["color", "emoji", "vibe"] as const) {
 		if (data[key] !== undefined && text(data[key]) === undefined) fail(`${key} must be a string`);
 	}
+	if (data.role !== undefined && text(data.role) === undefined) fail("role must be a role name");
+	else if (data.role !== undefined && text(data.role) !== undefined && !SLUG.test(text(data.role) ?? ""))
+		fail("role must be a kebab-case role name");
 	if (findings.length > 0 || name === undefined || description === undefined) return { findings };
 	const color = text(data.color);
 	const emoji = text(data.emoji);
 	const vibe = text(data.vibe);
+	const role = text(data.role);
 	return {
 		persona: {
 			format: 1,
@@ -121,6 +129,7 @@ export function toPersona(
 			...(color === undefined ? {} : { color }),
 			...(emoji === undefined ? {} : { emoji }),
 			...(vibe === undefined ? {} : { vibe }),
+			...(role === undefined ? {} : { role }),
 			source: text(data.source) ?? "",
 			path: where.path,
 		},
@@ -150,6 +159,8 @@ export function toTeam(parsed: Parsed, path: string): { team: Team } | { finding
 	const coordinatorTemplateId = text(data.coordinatorTemplateId);
 	if (coordinatorTemplateId === undefined) fail("coordinatorTemplateId is required");
 	if (text(data.source) === undefined) fail("source is required");
+	const role = text(data.role);
+	if (data.role !== undefined && (role === undefined || !SLUG.test(role))) fail("role must be a kebab-case role name");
 
 	const tags = strings(data.tags);
 	if (tags === undefined || tags.length === 0 || tags.length > 3) fail("tags must hold 1 to 3 strings");
@@ -204,6 +215,7 @@ export function toTeam(parsed: Parsed, path: string): { team: Team } | { finding
 			examples,
 			members,
 			coordinatorTemplateId,
+			...(role === undefined ? {} : { role }),
 			source: text(data.source) ?? "",
 			path,
 			body: parsed.body,
@@ -214,6 +226,87 @@ export function toTeam(parsed: Parsed, path: string): { team: Team } | { finding
 /** Collapses whitespace, for a one-line skill entry. */
 export function oneLine(text: string): string {
 	return text.replace(/\s+/gu, " ").trim();
+}
+
+/** What a person authors for an expert: the record's fields and the persona prompt as its body. */
+export type PersonaDraft = {
+	readonly slug: string;
+	readonly name: string;
+	readonly description: string;
+	readonly division: string;
+	readonly emoji?: string;
+	readonly color?: string;
+	readonly vibe?: string;
+	readonly role?: string;
+	readonly body: string;
+};
+
+/** What a person authors for a team: its record and the coordination guidance as its body. */
+export type TeamDraft = {
+	readonly id: string;
+	readonly name: string;
+	readonly description: string;
+	readonly tags: readonly string[];
+	readonly goal: string;
+	readonly constraints: string;
+	readonly deliveryRequirements: string;
+	readonly examples: readonly string[];
+	readonly coordinatorTemplateId: string;
+	readonly role?: string;
+	readonly members: readonly TeamMember[];
+	readonly body: string;
+};
+
+/** A persona file as the roster reads it back: frontmatter then the body. */
+export function personaFile(draft: PersonaDraft): string {
+	const lines: string[] = [
+		"---",
+		"format: 1",
+		`slug: ${draft.slug}`,
+		`name: ${yamlScalar(draft.name)}`,
+		`description: ${yamlScalar(draft.description)}`,
+		`division: ${draft.division}`,
+	];
+	if (draft.emoji !== undefined && draft.emoji.trim() !== "") lines.push(`emoji: ${yamlScalar(draft.emoji.trim())}`);
+	if (draft.color !== undefined && draft.color.trim() !== "") lines.push(`color: ${yamlScalar(draft.color.trim())}`);
+	if (draft.vibe !== undefined && draft.vibe.trim() !== "") lines.push(`vibe: ${yamlScalar(draft.vibe.trim())}`);
+	if (draft.role !== undefined && draft.role.trim() !== "") lines.push(`role: ${draft.role.trim()}`);
+	lines.push("source: local", "---", "", draft.body.trim(), "");
+	return lines.join("\n");
+}
+
+/** A team file as the roster reads it back: frontmatter, the member list, then the body. */
+export function teamFile(draft: TeamDraft): string {
+	const lines: string[] = [
+		"---",
+		"format: 1",
+		`id: ${draft.id}`,
+		`name: ${yamlScalar(draft.name)}`,
+		`description: ${yamlScalar(draft.description)}`,
+		`tags: [${draft.tags.map((tag) => yamlScalar(oneLine(tag))).join(", ")}]`,
+		`goal: ${yamlScalar(oneLine(draft.goal))}`,
+		`constraints: ${yamlScalar(oneLine(draft.constraints))}`,
+		`deliveryRequirements: ${yamlScalar(oneLine(draft.deliveryRequirements))}`,
+		`examples: [${draft.examples.map((example) => yamlScalar(oneLine(example))).join(", ")}]`,
+		`coordinatorTemplateId: ${yamlScalar(draft.coordinatorTemplateId)}`,
+	];
+	if (draft.role !== undefined && draft.role.trim() !== "") lines.push(`role: ${draft.role.trim()}`);
+	lines.push("source: local", "members:");
+	for (const member of draft.members) {
+		lines.push(`  - expertSlug: ${member.expertSlug}`);
+		lines.push(`    duty: ${yamlScalar(oneLine(member.duty))}`);
+		lines.push(`    instructions: ${yamlScalar(oneLine(member.instructions))}`);
+	}
+	lines.push("---", "", draft.body.trim(), "");
+	return lines.join("\n");
+}
+
+/** A frontmatter scalar on one line: plain unless it would read as a list, quote or comment. */
+function yamlScalar(value: string): string {
+	const single = oneLine(value);
+	if (single === "" || /^[[\]{}#&*!|>'"%@`]/u.test(single) || single.includes(" #") || single.includes(": "))
+		return JSON.stringify(single);
+	return single;
 }
 
 function text(value: unknown): string | undefined {

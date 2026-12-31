@@ -13,37 +13,81 @@ agent reads:
 ```
 
 The Roster app (`ekajaya.roster.app`) reads the public catalog route `/x/ekajaya.roster/catalog` and shows the divisions,
-the experts and the teams with a search filter.
+the experts and the teams with a search filter. It is also where experts and teams are authored.
 
-## Use
+## Use: inviting experts
 
-Open Roster from Pi's app switcher. An agent with the roster skill reads a persona file and passes its body, followed
-by the task, to the native subagent tool `pi__subagents__tools__spawn`. There is no summon tool of this plugin's own.
+An expert is a persona (who they are), not a model. When a question needs domain depth beyond the agent's own
+knowledge, or a different kind of model would answer it better, the agent invites one or two experts as subagents. The
+roster skill carries that policy, the persona files and the invite recipe:
 
-A model can be overridden per expert in `~/.config/pi/roster.json`, and a fallback chain can name the model to retry
-with, in the same shape as omp:
+1. Read the expert's persona file; everything after its frontmatter is the persona prompt.
+2. Spawn it as a subagent with `name` set to the expert's slug and `task` set to the persona body, a blank line, and
+   a complete brief.
+3. When the expert names a `role`, call `role_spawn_with_fallback` with that `role`; otherwise call the native
+   `pi__subagents__tools__spawn`. Wait for the answer and fold it in, naming the expert consulted.
+
+Teams follow the same pattern: the team's skill tells the coordinator how to run it, and the coordinator is spawned
+with `name` set to the team id (`team-research`) and the team's role when it names one. Members are spawned with
+`name` set to their expert slug. Those names are the convention that lets other plugins (pi-roam-context) recognise a
+roster expert or team without any dependency.
+
+## Relationship to ekajaya.role
+
+Roster never picks a model. An expert or team may name a role in its frontmatter (`role: slow`); ekajaya.role owns
+everything else about it — the model, the thinking level, fallback chains, the disabled switch, usage statistics and
+its own editor. The join is deliberately three strings and one fetch, with no import and no shared package:
+
+| Roster needs | Contract | Without role installed |
+| --- | --- | --- |
+| Who the brain is | `role: <name>` in the expert's or team's frontmatter | no role: the default spawn is used |
+| Actually run it | the tool name `role_spawn_with_fallback` in the skill text; the agent calls it, never roster's code | the skill falls back to the native spawn |
+| Show or validate it | role's public catalog route `/x/ekajaya.role/catalog`, the same JSON as `~/.config/pi/roles.catalog.json` | the role column and picker hide; no findings |
+
+Roster reads role's catalog only to show `expert → role → model` in the skill and the app, and to warn about a role
+that is missing or disabled. Role does not know roster exists.
+
+## Authoring
+
+Add or edit an expert or team in the Roster app: the form writes `~/.config/pi/roster/experts/<division>/<slug>.md` or
+`~/.config/pi/roster/teams/<id>.md` through two write routes (`POST /x/ekajaya.roster/expert`,
+`POST /x/ekajaya.roster/team`) and the watcher rebuilds the catalog and skills. Files are the source of truth; the
+same files can be edited by hand or by an agent.
+
+A bundled expert is copied into the person's folder on start. A copy that differs from what the bundle last shipped
+is the person's own: bundle updates leave it alone, and the catalog marks it `provenance: "user"` instead of
+`"bundled"`.
+
+## Catalog contract
+
+`~/.config/pi/roster/catalog.json` and `GET /x/ekajaya.roster/catalog` serve the same JSON, publicly, as a versioned
+contract for other plugins (pi-roam-context reads it; Fleet, persistent and proactive may). Existing fields keep their
+meaning and new fields are additive and optional for readers; a rename or removal bumps `format`. Consumers read only
+the fields they need, never import roster, and treat an absent route as "roster not installed".
 
 ```json
 {
-  "models": { "engineering-software-architect": "console-ollama-cloud/deepseek" },
-  "retry": {
-    "modelFallback": true,
-    "fallbackChains": {
-      "console-ollama-cloud/*": ["opencode/*"],
-      "engineering-software-architect": ["provider/model"]
-    }
-  }
+  "format": 2,
+  "generatedAt": "…",
+  "divisions": [{ "id": "academic", "count": 7 }],
+  "experts": [{
+    "format": 1, "slug": "…", "name": "…", "description": "…", "division": "…",
+    "emoji": "…", "color": "…", "vibe": "…",
+    "role": "slow",
+    "source": "dsh-agency-agents@176b17c",
+    "path": "…",
+    "provenance": "bundled"
+  }],
+  "teams": [{
+    "format": 1, "id": "team-research", "name": "…", "description": "…",
+    "tags": ["…"], "goal": "…", "constraints": "…", "deliveryRequirements": "…",
+    "examples": ["…"], "coordinatorTemplateId": "research", "role": "slow",
+    "members": [{ "expertSlug": "…", "duty": "…", "instructions": "…" }],
+    "source": "…", "path": "…", "body": "…", "provenance": "bundled"
+  }],
+  "findings": [{ "file": "…", "level": "warning", "message": "…" }]
 }
 ```
-
-A chain is looked up by the expert's slug first, then by its configured model's provider wildcard. The first usable
-entry becomes `fallbackModel` in the catalog, the index skill and the team skills. `provider/*` keeps the model id and
-changes only the provider: `console-ollama-cloud/deepseek` + `opencode/*` → `opencode/deepseek`.
-
-The plugin exposes `roster_spawn_with_fallback`, a direct tool that delegates to the native subagent spawn and
-retries once with the fallback model when Pi refuses the primary one. It resolves a provider display name to its id
-and passes the native answer through, adding `retried`. When an expert has a fallback, the index and team skills call
-this tool instead of spawning bare.
 
 ## Install
 
@@ -51,8 +95,6 @@ this tool instead of spawning bare.
 git clone https://github.com/ekajaya740/pi-roam-roster
 pi-roam plugin install ./pi-roam-roster
 ```
-
-During development: `pi-roam plugin install ~/Documents/01-Projects/pi-roam-roster`.
 
 ## Develop
 
@@ -67,17 +109,18 @@ npm test
 needs the dsh checkout at `/tmp/dsh` (`DSH_SOURCE` or `--source <dir>` names another). `npm run vendor` rewrites
 `vendor/` and `CREDITS.md` from it.
 
-Tests set `PI_ROAM_ROSTER_DIR`, `ROSTER_SETTINGS`, `ROSTER_SKILL` and `ROSTER_CATALOG_DIR` to a temporary folder.
+Tests set `PI_ROAM_ROSTER_DIR`, `ROSTER_SKILL`, `ROSTER_CATALOG_DIR`, `ROSTER_ROLES_CATALOG` and
+`PI_ROAM_ROSTER_VENDOR` to a temporary folder.
 
 ## Layout
 
 ```text
 plugin.ts            the plugin's name
 contract.ts          the app and route names shared by server and page
-server.ts            copy, validate, write, and the public catalog route
-catalog.ts           the runtime: paths, install, validate, catalog, skills
-format.ts            frontmatter parser and record validators
-web.tsx              the Roster app
+server.ts            copy, validate, write, authoring routes and the public catalog route
+catalog.ts           the runtime: paths, install, validate, catalog, skills, save
+format.ts            frontmatter parser, record validators and file writers
+web.tsx              the Roster app: catalog, expert form, team form
 scripts/vendor-dsh.ts  the vendor generator and its validation
 vendor/              personas, teams, manifest, upstream license and notice
 ```

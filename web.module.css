@@ -1,0 +1,84 @@
+.app {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 4px 0 24px;
+}
+
+.toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+}
+
+.button {
+	border: 1px solid var(--border, #ccc);
+	border-radius: 6px;
+	background: transparent;
+	color: inherit;
+	padding: 4px 10px;
+	cursor: pointer;
+	font: inherit;
+}
+
+.button:hover {
+	background: var(--hover, rgba(127, 127, 127, 0.12));
+}
+
+.form {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	border: 1px solid var(--border, #ccc);
+	border-radius: 8px;
+	padding: 12px;
+	max-width: 720px;
+}
+
+.field {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.field input,
+.field select,
+.field textarea {
+	font: inherit;
+	color: inherit;
+	background: transparent;
+	border: 1px solid var(--border, #ccc);
+	border-radius: 6px;
+	padding: 4px 8px;
+}
+
+.field textarea {
+	min-height: 120px;
+	resize: vertical;
+}
+
+.member {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 6px;
+	border-top: 1px solid var(--border, #ccc);
+	padding-top: 8px;
+}
+
+.error {
+	color: var(--danger, #c0392b);
+}
+
+.hint {
+	opacity: 0.75;
+	font-size: 0.9em;
+}
+
+.chip {
+	display: inline-block;
+	border: 1px solid var(--border, #ccc);
+	border-radius: 999px;
+	padding: 0 8px;
+	font-size: 0.85em;
+}

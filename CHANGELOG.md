@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.4.0]
+
+### Changed
+
+- Experts and teams run on ekajaya.role roles: frontmatter names `role: <name>`, the skill invites an expert with
+  `role_spawn_with_fallback` (name = expert slug), and the skill and app show the role's model read-only. Roster no
+  longer picks models or resolves provider strings.
+- `roster.json` model overrides and retry chains, and `roster_spawn_with_fallback`, are removed: routing and
+  fallbacks belong to ekajaya.role.
+- The catalog is format 2, documented as a public versioned contract (file and route serve the same JSON). Experts
+  and teams gain `role` and `provenance` (`bundled` or `user`); existing fields keep their meaning.
+- A copied persona or team that differs from what the bundle last shipped is treated as the person's own and is
+  never overwritten by bundle updates; the state lives in `~/.config/pi/roster/.bundled.json`.
+
+### Added
+
+- The Roster app authors experts and teams: add/edit expert, new/edit team, a role picker fed by ekajaya.role's
+  public catalog route (a plain text input when role is not installed), and write routes
+  `POST /x/ekajaya.roster/expert` and `POST /x/ekajaya.roster/team` with read routes for the edit forms.
+- The roster skill carries the invite policy (when to invite an expert, complete brief, fold the answer in naming
+  who was consulted) and the spawn-name convention (expert slug, team id) other plugins match on.
+- Advisory findings when a named role is missing or disabled in ekajaya.role (only when its catalog is readable).
+
 ## [0.3.0]
 
 ### Added
