@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1]
+
+### Changed
+
+- The Roster app's page is redesigned: a centered layout with a header, Experts and Teams tabs, a divisions rail
+  with counts and a searchable card grid of experts or teams.
+
 ## [0.4.0]
 
 ### Changed

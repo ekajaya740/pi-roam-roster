@@ -1,6 +1,6 @@
 {
 	"name": "pi-roam-roster",
-	"version": "0.4.0",
+	"version": "0.4.1",
 	"description": "English roster of domain experts and teams for Pi Roam subagents",
 	"keywords": [
 		"pi-roam-plugin",

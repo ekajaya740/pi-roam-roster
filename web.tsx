@@ -150,6 +150,8 @@ function RosterApp() {
 	const [roles, setRoles] = useState<readonly RoleInfo[] | undefined>();
 	const [error, setError] = useState<string | undefined>();
 	const [query, setQuery] = useState("");
+	const [tab, setTab] = useState<"experts" | "teams">("experts");
+	const [division, setDivision] = useState("all");
 	const [panel, setPanel] = useState<Panel>({ kind: "none" });
 
 	useEffect(() => {
@@ -219,112 +221,217 @@ function RosterApp() {
 			matches(needle, team.id, team.name, team.description, team.role ?? "") ||
 			team.members.some((member) => matches(needle, member.expertSlug, member.duty)),
 	);
+	const divisionCounts = catalog.divisions
+		.map((entry) => ({ id: entry.id, count: experts.filter((expert) => expert.division === entry.id).length }))
+		.filter((entry) => entry.count > 0);
+	const visibleExperts = division === "all" ? experts : experts.filter((expert) => expert.division === division);
 
 	return (
 		<div className={styles.app}>
-			<Text data-roster-title>Roster</Text>
-			<Text data-roster-summary>
-				{catalog.experts.length} experts in {catalog.divisions.length} divisions, {catalog.teams.length} teams.
-			</Text>
-			<div className={styles.toolbar}>
-				<button
-					className={styles.button}
-					data-roster-add-expert
-					onClick={() => setPanel({ kind: "expert" })}
-					type="button"
-				>
-					Add expert
-				</button>
-				<button
-					className={styles.button}
-					data-roster-new-team
-					onClick={() => setPanel({ kind: "team" })}
-					type="button"
-				>
-					New team
-				</button>
-			</div>
-			<SearchField
-				data={{ "data-roster-filter": "" }}
-				onChange={setQuery}
-				placeholder="Filter experts and teams"
-				value={query}
-			/>
-			<Text data-roster-count>
-				{experts.length} experts, {teams.length} teams shown.
-			</Text>
-			{catalog.divisions.map((division) => {
-				const rows = experts.filter((expert) => expert.division === division.id);
-				if (rows.length === 0) return null;
-				return (
-					<div data-roster-division={division.id} key={division.id}>
-						<Text>
-							{division.id} ({division.count})
-						</Text>
-						{rows.map((expert) => (
-							<div data-roster-expert={expert.slug} key={expert.slug}>
-								<Text>
-									{expert.emoji === undefined ? "" : `${expert.emoji} `}
-									{expert.name} — {expert.slug}
-									{expert.provenance === "user" ? " (custom)" : ""}
-								</Text>
-								<Text data-roster-expert-role>
-									{expert.division} · {roleSummary(expert.role, roles)}
-								</Text>
-								<Text>{expert.description}</Text>
-								<Text>{expert.path}</Text>
-								<button
-									className={styles.button}
-									data-roster-edit-expert={expert.slug}
-									onClick={() =>
-										setPanel({ kind: "expert", edit: { slug: expert.slug, division: expert.division } })
-									}
-									type="button"
-								>
-									Edit
-								</button>
-							</div>
-						))}
-					</div>
-				);
-			})}
-			{experts.length === 0 && <Text data-roster-empty>No experts match the filter.</Text>}
-			<Text data-roster-teams>Teams</Text>
-			{teams.length === 0 && <Text>No teams match the filter.</Text>}
-			{teams.map((team) => (
-				<div data-roster-team={team.id} key={team.id}>
-					<Text>
-						{team.name} — {team.id}
-						{team.provenance === "user" ? " (custom)" : ""}
-					</Text>
-					<Text data-roster-team-role>{roleSummary(team.role, roles)}</Text>
-					<Text>{team.description}</Text>
-					<Text>{team.tags.length === 0 ? "" : `tags: ${team.tags.join(", ")}`}</Text>
-					<Text>members: {team.members.map((member) => member.expertSlug).join(", ")}</Text>
-					{team.members.map((member) => (
-						<Text key={member.expertSlug}>
-							{member.expertSlug} — {member.duty}
-						</Text>
-					))}
-					<Text>{team.path}</Text>
+			<header className={styles.head}>
+				<div>
+					<h1 className={styles.title} data-roster-title>
+						Roster
+					</h1>
+					<p className={styles.subtitle} data-roster-summary>
+						{catalog.experts.length} experts in {catalog.divisions.length} divisions · {catalog.teams.length}{" "}
+						teams
+					</p>
+				</div>
+				<div className={styles.headActions}>
 					<button
-						className={styles.button}
-						data-roster-edit-team={team.id}
-						onClick={() => setPanel({ kind: "team", edit: team.id })}
+						className={styles.button + " " + styles.primary}
+						data-roster-add-expert
+						onClick={() => setPanel({ kind: "expert" })}
 						type="button"
 					>
-						Edit
+						Add expert
+					</button>
+					<button
+						className={styles.button}
+						data-roster-new-team
+						onClick={() => setPanel({ kind: "team" })}
+						type="button"
+					>
+						New team
 					</button>
 				</div>
-			))}
-			{error !== undefined && <Text data-roster-error>{error}</Text>}
-			{catalog.findings.map((finding) => (
-				<Text key={`${finding.file}:${finding.message}`} data-roster-finding>
-					{finding.level}: {finding.file} — {finding.message}
-				</Text>
-			))}
+			</header>
+			<div className={styles.tabs} data-roster-tabs>
+				<button data-active={tab === "experts"} onClick={() => setTab("experts")} type="button">
+					Experts <span className={styles.tabCount}>{catalog.experts.length}</span>
+				</button>
+				<button data-active={tab === "teams"} onClick={() => setTab("teams")} type="button">
+					Teams <span className={styles.tabCount}>{catalog.teams.length}</span>
+				</button>
+			</div>
+			<div className={styles.toolbar}>
+				<div className={styles.search}>
+					<SearchField
+						data={{ "data-roster-filter": "" }}
+						onChange={setQuery}
+						placeholder={tab === "experts" ? "Filter experts" : "Filter teams"}
+						value={query}
+					/>
+				</div>
+				<span className={styles.resultLine} data-roster-count>
+					{experts.length} experts, {teams.length} teams shown.
+				</span>
+			</div>
+			{tab === "experts" ? (
+				<div className={styles.columns}>
+					<nav aria-label="Divisions" className={styles.divisions}>
+						<button data-active={division === "all"} onClick={() => setDivision("all")} type="button">
+							<span>All experts</span>
+							<span className={styles.num}>{experts.length}</span>
+						</button>
+						{divisionCounts.map((entry) => (
+							<button
+								data-active={division === entry.id}
+								data-roster-division={entry.id}
+								key={entry.id}
+								onClick={() => setDivision(entry.id)}
+								type="button"
+							>
+								<span>{entry.id}</span>
+								<span className={styles.num}>{entry.count}</span>
+							</button>
+						))}
+					</nav>
+					<section className={styles.gridWrap}>
+						{visibleExperts.length === 0 ? (
+							<p className={styles.empty} data-roster-empty>
+								No experts match the filter.
+							</p>
+						) : (
+							<div className={styles.grid}>
+								{visibleExperts.map((expert) => (
+									<article className={styles.card} data-roster-expert={expert.slug} key={expert.slug}>
+										<div className={styles.cardHead}>
+											<span className={styles.avatar} aria-hidden="true">
+												{expert.emoji ?? <span className={styles.avatarText}>{initials(expert.name)}</span>}
+											</span>
+											<span className={styles.cardTitle}>
+												<span className={styles.cardName}>{expert.name}</span>
+												<span className={styles.slug}>{expert.slug}</span>
+											</span>
+											{expert.provenance === "user" ? <span className={styles.badge}>custom</span> : null}
+										</div>
+										<div className={styles.chips} data-roster-expert-role>
+											<span
+												className={styles.chip}
+												data-kind={expert.role === undefined ? "default" : "role"}
+											>
+												{roleSummary(expert.role, roles)}
+											</span>
+										</div>
+										<p className={styles.desc}>{expert.description}</p>
+										<div className={styles.cardFoot}>
+											<span className={styles.path} title={expert.path}>
+												{expert.division} · {expert.path}
+											</span>
+											<button
+												className={styles.button + " " + styles.small}
+												data-roster-edit-expert={expert.slug}
+												onClick={() =>
+													setPanel({
+														kind: "expert",
+														edit: { slug: expert.slug, division: expert.division },
+													})
+												}
+												type="button"
+											>
+												Edit
+											</button>
+										</div>
+									</article>
+								))}
+							</div>
+						)}
+					</section>
+				</div>
+			) : (
+				<section className={styles.gridWrap} data-roster-teams>
+					{teams.length === 0 ? (
+						<p className={styles.empty}>No teams match the filter.</p>
+					) : (
+						<div className={styles.grid}>
+							{teams.map((team) => (
+								<article className={styles.card} data-roster-team={team.id} key={team.id}>
+									<div className={styles.cardHead}>
+										<span className={styles.avatar} aria-hidden="true">
+											<span className={styles.avatarText}>{initials(team.name)}</span>
+										</span>
+										<span className={styles.cardTitle}>
+											<span className={styles.cardName}>{team.name}</span>
+											<span className={styles.slug}>{team.id}</span>
+										</span>
+										{team.provenance === "user" ? <span className={styles.badge}>custom</span> : null}
+									</div>
+									<div className={styles.chips} data-roster-team-role>
+										<span className={styles.chip} data-kind={team.role === undefined ? "default" : "role"}>
+											{roleSummary(team.role, roles)}
+										</span>
+										{team.tags.map((tag) => (
+											<span className={styles.chip} key={tag}>
+												{tag}
+											</span>
+										))}
+									</div>
+									<p className={styles.desc}>{team.description}</p>
+									<ul className={styles.members}>
+										{team.members.map((member) => (
+											<li key={member.expertSlug}>
+												<span className={styles.memberSlug}>{member.expertSlug}</span>
+												<span className={styles.memberDuty}>{member.duty}</span>
+											</li>
+										))}
+									</ul>
+									<div className={styles.cardFoot}>
+										<span className={styles.path} title={team.path}>
+											{team.path}
+										</span>
+										<button
+											className={styles.button + " " + styles.small}
+											data-roster-edit-team={team.id}
+											onClick={() => setPanel({ kind: "team", edit: team.id })}
+											type="button"
+										>
+											Edit
+										</button>
+									</div>
+								</article>
+							))}
+						</div>
+					)}
+				</section>
+			)}
+			{error !== undefined ? (
+				<p className={styles.notice + " " + styles.noticeError} data-roster-error>
+					{error}
+				</p>
+			) : null}
+			{catalog.findings.length > 0 ? (
+				<div className={styles.notice}>
+					{catalog.findings.map((finding) => (
+						<span key={finding.file + ":" + finding.message} data-roster-finding>
+							{finding.level}: {finding.file} — {finding.message}
+						</span>
+					))}
+				</div>
+			) : null}
 		</div>
 	);
+}
+
+/** A name's initials for its avatar: "Software Architect" → "SA". */
+function initials(name: string): string {
+	const words = name
+		.trim()
+		.split(/\s+/u)
+		.filter((word) => word !== "");
+	if (words.length === 1) return (words[0] ?? "").slice(0, 2).toUpperCase();
+	return ((words[0]?.[0] ?? "") + (words[words.length - 1]?.[0] ?? "")).toUpperCase();
 }
 
 type ExpertDraft = {
@@ -506,8 +613,8 @@ function ExpertForm({
 				<span className={styles.hint}>Everything after the frontmatter: the expert's instructions.</span>
 			</label>
 			{saveError !== undefined && <Text className={styles.error}>{saveError}</Text>}
-			<div className={styles.toolbar}>
-				<button className={styles.button} disabled={busy} type="submit">
+			<div className={styles.formActions}>
+				<button className={styles.button + " " + styles.primary} disabled={busy} type="submit">
 					{busy ? "Saving…" : "Save expert"}
 				</button>
 				<button className={styles.button} onClick={onCancel} type="button">
@@ -798,8 +905,8 @@ function TeamForm({
 				<span className={styles.hint}>Leave empty for the default guidance.</span>
 			</label>
 			{saveError !== undefined && <Text className={styles.error}>{saveError}</Text>}
-			<div className={styles.toolbar}>
-				<button className={styles.button} disabled={busy} type="submit">
+			<div className={styles.formActions}>
+				<button className={styles.button + " " + styles.primary} disabled={busy} type="submit">
 					{busy ? "Saving…" : "Save team"}
 				</button>
 				<button className={styles.button} onClick={onCancel} type="button">
